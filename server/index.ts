@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/workers-types/experimental" />
 import { DurableObject } from 'cloudflare:workers'
-import type { ClientMsg, ServerMsg } from '../shared/types.ts'
+import { DEFAULT_SETTINGS, type ClientMsg, type ServerMsg } from '../shared/types.ts'
 import { newRoom, Room, type Outbox, type RoomState } from './room.ts'
 import { GameError } from './util.ts'
 
@@ -18,12 +18,17 @@ export default {
 
 export class RoomObject extends DurableObject<Env> implements Outbox {
   private room: Room | null = null
+  private stamp = ''
+  private savedAt = 0
+  private timer: ReturnType<typeof setTimeout> | undefined
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     ctx.blockConcurrencyWhile(async () => {
       const s = await ctx.storage.get<RoomState>('state')
       if (!s) return
+      // Phòng tạo từ bản cũ chưa có cài đặt của game mới.
+      s.settings = { ...DEFAULT_SETTINGS, ...s.settings }
       this.room = new Room(s, this)
       // Máy chủ có thể vừa khởi động lại: ai không còn kết nối thì tính là vừa rời đi.
       const live = new Set(ctx.getWebSockets().map(w => this.idOf(w)))
@@ -76,6 +81,8 @@ export class RoomObject extends DurableObject<Env> implements Outbox {
       if (!(e instanceof GameError)) console.error(e)
       this.raw(ws, JSON.stringify({ t: 'err', code: 'game', msg: e instanceof GameError ? e.message : 'Có lỗi, thử lại nhé.' }))
     }
+    // Tin di chuyển tới rất dày: chờ nhịp kế tiếp rồi gửi một thể.
+    if (this.room?.live && this.timer && (m.t === 'move' || m.t === 'use' || m.t === 'type')) return
     await this.sync(now)
   }
 
@@ -107,22 +114,34 @@ export class RoomObject extends DurableObject<Env> implements Outbox {
     const now = Date.now()
     if (this.room.expired(now)) {
       this.room = null
+      clearTimeout(this.timer)
       await this.ctx.storage.deleteAll()
       return
     }
     await this.sync(now)
   }
 
-  /** Chạy việc tới hạn, lưu lại, báo cho mọi người và đặt lần báo giờ kế tiếp. */
+  /** Chạy việc tới hạn, báo cho mọi người, lưu lại và đặt lần báo giờ kế tiếp. */
   private async sync(now: number) {
     const room = this.room
     if (!room) return
     room.tick(now)
+    const stamp = room.stamp(), light = stamp !== '' && stamp === this.stamp
+    this.stamp = stamp
     for (const ws of this.ctx.getWebSockets()) {
       const id = this.idOf(ws)
-      if (id) this.raw(ws, JSON.stringify({ t: 'view', v: room.view(id, now) }))
+      if (!id) continue
+      const frame = room.frame(id, now)
+      if (!light || !frame) this.raw(ws, JSON.stringify({ t: 'view', v: room.view(id, now) }))
+      if (frame) this.raw(ws, JSON.stringify(frame))
     }
+    const wake = room.nextWake(now), soon = room.live && wake - now < 20_000
+    clearTimeout(this.timer)
+    this.timer = soon ? setTimeout(() => { this.timer = undefined; void this.sync(Date.now()) }, Math.max(5, wake - now)) : undefined
+    // Ván thời gian thực chỉ lưu mỗi 4 giây, đủ để sống lại nếu máy chủ khởi động lại.
+    if (room.live && now - this.savedAt < 4000) return
+    this.savedAt = now
     await this.ctx.storage.put('state', room.s)
-    await this.ctx.storage.setAlarm(room.nextWake(now))
+    await this.ctx.storage.setAlarm(soon ? Math.max(wake, now + 5000) : wake)
   }
 }

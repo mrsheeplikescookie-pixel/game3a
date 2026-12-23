@@ -1,6 +1,6 @@
 # Giờ Giải Lao
 
-Hai trò chơi nhóm online cho 3 đến 12 người: **Ai Là Gián Điệp?** và **Tam Sao Thất Bản**.
+Sáu trò chơi nhóm online cho 3 đến 12 người: **Ai Là Gián Điệp?**, **Tam Sao Thất Bản**, **Xếp Hạng Ngầm**, **Bom Chữ Tích Tắc**, **Giả Vờ Làm Việc** và **Sếp Đi Săn**.
 
 ## Chạy trên máy
 

@@ -46,4 +46,14 @@ describe('Phòng', () => {
     expect(room.nextWake(60_000)).toBe(1 + ROOM_TTL_MS)
     expect(room.expired(2 + ROOM_TTL_MS)).toBe(true)
   })
+
+  it('ném đồ: cả phòng thấy, không ném mình, không ném liên tục', () => {
+    const { room, ids, sent } = makeRoom(3), count = () => sent.filter(x => x.m.t === 'throw').length
+    room.handle(ids[0], { t: 'throw', to: ids[1], item: '🍅' }, 1000)
+    expect(count()).toBe(3)
+    room.handle(ids[0], { t: 'throw', to: ids[1], item: '🍅' }, 1100)
+    room.handle(ids[0], { t: 'throw', to: ids[0], item: '🍅' }, 5000)
+    room.handle(ids[0], { t: 'throw', to: ids[1], item: '<b>' }, 5000)
+    expect(count()).toBe(3)
+  })
 })

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Book, Page, RoomView, SketchView } from '../../shared/types.ts'
 import { Avatar } from '../avatar.tsx'
 import { fail, imgUrl, send, serverNow } from '../net.ts'
-import { HostBar, nameOf, Timer } from '../room.tsx'
+import { Crew, Dots } from '../crew.tsx'
+import { Flow } from '../flow.tsx'
+import { HostBar, nameOf } from '../room.tsx'
 import { exportDrawing, floodFill, H, W } from './canvas.ts'
 
 const IDEAS = ['Sếp cưỡi khủng long đi họp', 'Con mèo ăn trộm cơm trưa', 'Máy in khóc giữa đêm', 'Ông Táo kẹt xe trên trời', 'Bảo vệ đánh nhau với robot hút bụi', 'Cô kế toán bay bằng tờ hóa đơn', 'Con vịt đi phỏng vấn xin việc', 'Người yêu cũ hóa thành sầu riêng', 'Cả phòng trốn dưới gầm bàn', 'Shipper giao hàng lên mặt trăng', 'Con gà dạy yoga trên nóc nhà', 'Ma cà rồng uống trà sữa', 'Ông nội trượt ván qua cầu Rồng', 'Con cá đi thang máy', 'Bác sĩ khám bệnh cho người tuyết', 'Deadline rượt nhân viên quanh hồ Gươm', 'Khỉ làm trưởng phòng nhân sự', 'Tô phở khổng lồ nuốt chửng thành phố']
@@ -168,31 +170,39 @@ async function download(v: RoomView, b: Book) {
   a.href = c.toDataURL('image/png'); a.download = `tam-sao-that-ban-${v.code}.png`; a.click()
 }
 
+const STEPS = ['Viết câu', 'Vẽ và đoán', 'Xem phim', 'Hết ván']
+
 export function SketchGame({ v, g }: { v: RoomView; g: SketchView }) {
   const [tab, setTab] = useState(0)
   const host = v.host === v.me, done = g.submitted.includes(v.me)
   const k = `giailao:nhap:${v.me}:${g.gameId}:${g.step}`
   if (g.phase === 'work') {
-    const title = done ? 'Đã nộp' : g.task === 'write' ? 'Viết câu mở đầu' : g.task === 'draw' ? 'Vẽ câu này' : g.task === 'guess' ? 'Đoán tranh' : 'Mọi người đang làm'
+    const go = !!g.task && !done, left = g.order.length - g.submitted.length
+    const title = !go ? `Chờ ${left} người làm xong` : g.task === 'write' ? 'Viết một câu thật lạ' : g.task === 'draw' ? 'Vẽ lại câu bên dưới' : 'Nhìn tranh, viết xem nó vẽ gì'
+    const i = g.order.indexOf(v.me), n = g.order.length, at = (k: number) => nameOf(v, g.order[(k + n) % n]).slice(0, 30)
+    const last = g.step + 1 >= g.steps, made = g.step === 0 ? 'Câu này' : g.step % 2 ? 'Tranh này' : 'Câu đoán này', job = g.step % 2 ? 'đoán' : 'vẽ'
+    const next = last ? 'Hết lượt, cả phòng cùng xem phim.' : i < 0 ? 'Mọi người đổi bài cho nhau.' : done ? `Bạn nhận bài của ${at(i - 1)} để ${job}.` : `${made} chuyển cho ${at(i + 1)} ${job}.`
     return (
       <div class="sketch">
-        <div class="phase"><h2>{title}</h2><span class="stepno">Lượt {g.step + 1}/{g.steps}</span><Timer deadline={v.deadline} /></div>
+        <Flow v={v} steps={STEPS} at={g.step ? 1 : 0} note={`Lượt ${g.step + 1}/${g.steps}`} tone={go ? 'go' : 'wait'} title={title} next={next} sub={done ? 'Bạn đã nộp rồi.' : undefined} deadline={v.deadline} />
         {!g.task ? <p class="notice">Ván đang chơi dở. Chờ xem cuộn phim cuối ván, ván sau vào chơi nhé.</p>
-          : done ? <p class="waiting">Còn chờ {g.order.length - g.submitted.length} người.</p>
+          : done ? <Crew v={v} seat={id => g.submitted.includes(id) ? { cls: 'done', tag: 'Xong' } : { cls: 'now', tag: 'Đang làm', bubble: <Dots /> }} />
           : g.task === 'draw' ? <Painter key={k} v={v} g={g} k={k} /> : <Writer key={k} v={v} g={g} k={k} />}
         <HostBar v={v} />
       </div>
     )
   }
   const over = g.phase === 'done', b = over ? g.books[tab] : g.books[0]
+  const from = g.order.indexOf(b.owner), page = b.pages.length
+  const next = over ? undefined : g.more ? `Xem ${nameOf(v, g.order[(from + page) % g.order.length]).slice(0, 30)} ${page % 2 ? 'vẽ' : 'đoán'} ra sao.` : g.bookIndex + 1 < g.bookCount ? `Cuộn phim của ${nameOf(v, g.order[g.bookIndex + 1]).slice(0, 30)}.` : 'Hết phim, ai cũng xem lại được cả bộ.'
   return (
     <div class="sketch">
-      <div class="phase"><h2>{over ? 'Cả bộ phim' : `Cuộn ${g.bookIndex + 1}/${g.bookCount}`}</h2></div>
+      <Flow v={v} steps={STEPS} next={next} at={over ? 3 : 2} note={over ? undefined : `Cuộn ${g.bookIndex + 1}/${g.bookCount}`} tone={over ? 'end' : host ? 'go' : 'wait'} title={over ? 'Chọn tên để xem lại từng cuộn' : host ? 'Bấm nút xanh để mở từng trang' : 'Chủ phòng đang mở từng trang'} />
       {over && <div class="tabs" role="tablist">{g.books.map((x, i) => <button role="tab" aria-selected={i === tab} onClick={() => setTab(i)}><span class="pname">{nameOf(v, x.owner)}</span></button>)}</div>}
       <Film key={b.owner} v={v} b={b} follow={!over} />
       <div class="sticky">
         <Reactions />
-        {!over && (host ? <button class="btn primary" onClick={() => send({ t: 'next' })}>{g.more ? 'Mở trang tiếp' : g.bookIndex + 1 < g.bookCount ? 'Cuộn tiếp theo' : 'Xem cả bộ'}</button> : <span class="waiting">Chủ phòng đang mở từng trang.</span>)}
+        {!over && (host ? <button class="btn primary" onClick={() => send({ t: 'next' })}>{g.more ? 'Mở trang tiếp' : g.bookIndex + 1 < g.bookCount ? 'Cuộn tiếp theo' : 'Xem cả bộ'}</button> : null)}
         {over && <button class="btn" onClick={() => download(v, b).catch(() => fail('Chưa tải được ảnh, thử lại nhé.'))}>Tải cuộn này</button>}
         {over && host && <><button class="btn primary" onClick={() => send({ t: 'start' })}>Chơi ván nữa</button><button class="btn ghost" onClick={() => send({ t: 'stop' })}>Về sảnh</button></>}
       </div>

@@ -1,5 +1,8 @@
 import { useState } from 'preact/hooks'
 import { Avatar, FACES, squareImage } from './avatar.tsx'
+import { GameIcon, Mascot } from './art.tsx'
+import { GAMES } from './games/list.tsx'
+import { PhotoFrame } from './photos.tsx'
 import { fail, loadProfile, local, openRoom, useStore, type Profile } from './net.ts'
 
 export function ProfileEditor({ value, onChange }: { value: Profile; onChange: (p: Profile) => void }) {
@@ -41,10 +44,11 @@ export function Home({ invited }: { invited: string }) {
   return (
     <main class="home">
       <header>
-        <h1>Giờ Giải Lao</h1>
-        <p>Hai trò chơi nhóm cho 3 đến 12 người. Gửi link là chơi.</p>
+        <Mascot mood="go" />
+        <div><h1>Giờ Giải Lao</h1>
+        <p>Sáu trò chơi nhóm cho 3 đến 12 người. Gửi link là chơi.</p></div>
       </header>
-      <section class="card enter">
+      <div class="home-left"><section class="card enter">
         <ProfileEditor value={p} onChange={change} />
         {invited && <button class="btn big primary" disabled={busy} onClick={() => go(invited)}>{busy ? 'Đang vào phòng' : `Vào phòng ${invited}`}</button>}
         <button class={`btn big ${invited ? 'ghost' : 'primary'}`} disabled={busy} onClick={() => go(null)}>{busy && !invited ? 'Đang kết nối' : 'Tạo phòng mới'}</button>
@@ -55,10 +59,9 @@ export function Home({ invited }: { invited: string }) {
           </form>
         )}
         {s.status === 'lost' && <p class="hint">Chưa nối được máy chủ, đang thử lại.</p>}
-      </section>
+      </section><PhotoFrame /></div>
       <section class="intro">
-        <article class="spy-tint"><h2>Ai Là Gián Điệp?</h2><p>Cả phòng chung một từ khóa, trừ một người. Mỗi người tả một câu, rồi bỏ phiếu sa thải kẻ đáng ngờ.</p></article>
-        <article class="sketch-tint"><h2>Tam Sao Thất Bản</h2><p>Người viết, người vẽ, người đoán. Cuối ván mở cuộn phim xem câu chuyện méo tới đâu.</p></article>
+        {GAMES.map(g => <article key={g.kind} class={`${g.kind}-tint`}><GameIcon kind={g.kind} /><h2>{g.name}</h2><p>{g.how}</p></article>)}
         <p class="hint">Sếp tới? Bấm nút đỏ hoặc phím Esc. Muốn quay lại thì bấm Esc lần nữa, hoặc chạm số 100% ở góc dưới bảng tính.</p>
       </section>
     </main>

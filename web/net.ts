@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from 'preact/hooks'
+import type { HuntFrame } from '../shared/hunt.ts'
 import type { ChatMsg, ClientMsg, RoomView, ServerMsg } from '../shared/types.ts'
 import { ping } from './sound.ts'
 
@@ -27,9 +28,13 @@ interface Store {
   status: 'idle' | 'connecting' | 'online' | 'lost'
   error: string | null
   unread: number
+  /** Chữ người khác đang gõ trong Bom Chữ. */
+  typing: { id: string; text: string } | null
 }
 
-export const store: Store = { view: null, chats: [], pops: [], status: 'idle', error: null, unread: 0 }
+export const store: Store = { view: null, chats: [], pops: [], status: 'idle', error: null, unread: 0, typing: null }
+/** Khung hình của Sếp Đi Săn. Tới rất dày nên không làm vẽ lại giao diện. */
+export const frames: (HuntFrame & { got: number })[] = []
 const subs = new Set<() => void>()
 export const emit = () => subs.forEach(f => f())
 export function useStore() {
@@ -37,6 +42,10 @@ export function useStore() {
   useLayoutEffect(() => { const f = () => set(n => n + 1); subs.add(f); f(); return () => void subs.delete(f) }, [])
   return store
 }
+
+type Thrown = Extract<ServerMsg, { t: 'throw' }>
+let thrown: (m: Thrown) => void = () => {}
+export const onThrow = (f: (m: Thrown) => void) => { thrown = f }
 
 let ws: WebSocket | null = null
 let code = ''
@@ -106,6 +115,9 @@ export function needsMe(v: RoomView | null): boolean {
   const g = v?.game
   if (!v || !g || !g.order.includes(v.me)) return false
   if (g.kind === 'sketch') return g.phase === 'work' && !g.submitted.includes(v.me)
+  if (g.kind === 'rank') return g.phase === 'write' && !g.written.includes(v.me)
+  if (g.kind === 'bomb') return g.turn === v.me
+  if (g.kind !== 'spy') return false
   if (g.phase === 'guess') return g.fired.at(-1)?.id === v.me
   if (!g.alive.includes(v.me)) return false
   if (g.phase === 'describe') return g.turn === v.me
@@ -130,8 +142,12 @@ function connect() {
     lastSeen = Date.now()
     if (e.data === 'pong') return
     const m = JSON.parse(e.data) as ServerMsg
+    if (m.t === 'frame') { frames.push({ ...m.f, got: performance.now() }); if (frames.length > 10) frames.shift(); return }
+    if (m.t === 'throw') { thrown(m); return }
     if (m.t === 'view') {
       const had = needsMe(store.view)
+      const was = store.view?.game, is = m.v.game
+      if (is?.kind === 'bomb' && !(was?.kind === 'bomb' && was.turn === is.turn)) store.typing = null
       store.view = m.v
       offset = m.v.now - Date.now()
       if (first) {
@@ -148,7 +164,8 @@ function connect() {
       store.chats = [...store.chats.slice(-99), m.m]
       if (m.m.id !== store.view?.me) { store.unread++; ping('chat') }
       pop(m.m.id, m.m.text, 'chat', m.m.ghost)
-    } else if (m.t === 'react') pop(m.id, m.emoji, 'react')
+    } else if (m.t === 'type') store.typing = { id: m.id, text: m.text }
+    else if (m.t === 'react') pop(m.id, m.emoji, 'react')
     else if (m.t === 'err') {
       if (m.code === 'taken') { openRoom(null); return }
       if (m.code === 'missing' || m.code === 'bad') { leaveRoom() }

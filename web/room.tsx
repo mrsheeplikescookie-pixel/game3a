@@ -68,7 +68,7 @@ function Players({ v }: { v: RoomView }) {
               <button data-p={x.id} onClick={() => { setDraft(loadProfile()); setOpen(x.id) }} title={x.name.slice(0, 300)}>
                 <Avatar p={x} />
                 <span class="pname">{x.name}</span>
-                <span class="pstat">{s?.text ?? (x.id === v.host ? 'Chủ phòng' : x.id === v.me ? 'Bạn' : '')}</span>
+                <span class="pstat">{s?.text ?? (x.bot ? 'Máy' : x.id === v.host ? 'Chủ phòng' : x.id === v.me ? 'Bạn' : '')}</span>
               </button>
             </li>
           )
@@ -82,7 +82,7 @@ function Players({ v }: { v: RoomView }) {
         : <Dialog title="Người chơi" onClose={() => setOpen(null)}>
             <div class="who"><Avatar p={p} size={120} /><p class="fullname">{p.name}</p></div>
             <div class="row end">
-              {v.host === v.me && !p.online && !p.playing && <button class="btn danger" onClick={() => { send({ t: 'kick', id: p.id }); setOpen(null) }}>Mời ra khỏi phòng</button>}
+              {v.host === v.me && (p.bot || !p.online) && !p.playing && <button class="btn danger" onClick={() => { send({ t: 'kick', id: p.id }); setOpen(null) }}>{p.bot ? 'Xóa bot' : 'Mời ra khỏi phòng'}</button>}
               <button class="btn" onClick={() => setOpen(null)}>Đóng</button>
             </div>
           </Dialog>)}

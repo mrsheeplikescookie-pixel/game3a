@@ -29,6 +29,7 @@ export interface PlayerView {
   avatar: string | null
   online: boolean
   playing: boolean
+  bot: boolean
 }
 
 export interface Clue { round: number; id: string; text: string | null }
@@ -98,7 +99,7 @@ export type ClientMsg =
   | { t: 'avatar'; data: string | null }
   | { t: 'settings'; s: Partial<Settings> }
   | { t: 'start' } | { t: 'stop' } | { t: 'skip' } | { t: 'leave' }
-  | { t: 'kick'; id: string }
+  | { t: 'kick'; id: string } | { t: 'addbot' }
   | { t: 'chat'; text: string }
   | { t: 'react'; emoji: string }
   | { t: 'ready' }

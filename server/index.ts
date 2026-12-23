@@ -27,7 +27,7 @@ export class RoomObject extends DurableObject<Env> implements Outbox {
       this.room = new Room(s, this)
       // Máy chủ có thể vừa khởi động lại: ai không còn kết nối thì tính là vừa rời đi.
       const live = new Set(ctx.getWebSockets().map(w => this.idOf(w)))
-      for (const p of s.players) if (!live.has(p.id)) this.room.setOffline(p.id, Date.now())
+      for (const p of s.players) if (!p.bot && !live.has(p.id)) this.room.setOffline(p.id, Date.now())
     })
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
   }

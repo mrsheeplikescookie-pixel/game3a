@@ -32,7 +32,7 @@ export function Lobby({ v }: { v: RoomView }) {
   const s = v.settings, host = v.host === v.me
   const online = v.players.filter(p => p.online).length
   const set = (x: Partial<Settings>) => send({ t: 'settings', s: x })
-  const missing = MIN_PLAYERS - online
+  const missing = MIN_PLAYERS - online, bots = v.players.filter(p => p.bot)
   return (
     <div class="lobby">
       <div class="pick" role="radiogroup" aria-label="Chọn trò chơi">
@@ -40,6 +40,12 @@ export function Lobby({ v }: { v: RoomView }) {
           <button role="radio" aria-checked={s.game === k} class={`${k}-tint ${s.game === k ? 'on' : ''}`} disabled={!host} onClick={() => set({ game: k })}><b>{name}</b><span>{sub}</span></button>
         ))}
       </div>
+      {host && (
+        <div class="row center">
+          <button class="btn small" disabled={online >= MAX_PLAYERS} onClick={() => send({ t: 'addbot' })}>Thêm bot</button>
+          {bots.length > 0 && <button class="btn small ghost" onClick={() => send({ t: 'kick', id: bots.at(-1)!.id })}>Bớt bot ({bots.length})</button>}
+        </div>
+      )}
       <fieldset class="card" disabled={!host}>
         <legend>{host ? 'Cài đặt ván' : 'Cài đặt do chủ phòng chọn'}</legend>
         {s.game === 'spy' ? <>

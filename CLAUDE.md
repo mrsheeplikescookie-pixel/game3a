@@ -6,6 +6,7 @@ Preact + Vite (GitHub Pages) nói chuyện với một Durable Object cho mỗi 
 - Sửa một game: `server/<game>.ts` + `web/games/<game>.tsx` + `shared/types.ts`. Không cần đọc phần khác.
 - Phòng, chat, vào lại, chủ phòng: `server/room.ts`. Kết nối phía trình duyệt: `web/net.ts`.
 - Màn hình bảng tính giả: `web/boss.tsx`, `web/boss.css`.
+- Bot trong phòng: `server/bots.ts` (cách chơi), `server/doodle.ts` (tranh). Câu tả của bot: `server/hints.ts`, thêm cặp từ thì thêm một dòng.
 - Từ khóa: `server/words.ts`. File dài, chỉ thêm dòng, không cần đọc hết.
 
 ## Thêm game mới

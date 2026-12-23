@@ -3,6 +3,8 @@ import {
 } from '../shared/types.ts'
 import { advanceSketch, GRACE_MS, settleSketch, startSketch, submitSketch, viewSketch, type SketchState } from './sketch.ts'
 import { advanceSpy, settleSpy, spyAction, startSpy, viewSpy, type Ctx, type SpyState } from './spy.ts'
+import { BOT_NAMES, botClue, botDuty, botGuess, botSentence, botTalk, botVote, promptFor } from './bots.ts'
+import { doodle } from './doodle.ts'
 import { clip, GameError, type Rng } from './util.ts'
 import { PAIRS } from './words.ts'
 
@@ -14,6 +16,9 @@ interface Player {
   avatar: string | null
   online: boolean
   offlineAt: number
+  bot?: boolean
+  /** Việc bot sắp làm và thời điểm làm. */
+  plan?: { key: string; at: number }
 }
 
 export interface RoomState {
@@ -101,12 +106,61 @@ export class Room {
   tick(now: number) {
     const ctx = this.ctx(now)
     if (ctx.absent(this.s.host)) {
-      const next = this.s.players.find(p => p.online)
+      const next = this.s.players.find(p => p.online && !p.bot)
       if (next) this.s.host = next.id
     }
     const g = this.s.game
     if (g?.kind === 'spy') settleSpy(g, ctx)
     else if (g) settleSketch(g, ctx)
+    if (g && this.watched(now)) this.runBots(g, ctx)
+  }
+
+  /** Còn người thật trong phòng (hoặc vừa rớt mạng). Chỉ còn bot thì ván đứng yên. */
+  private watched(now: number) {
+    return this.s.players.some(p => !p.bot && (p.online || now - p.offlineAt < ABSENT_MS))
+  }
+
+  private runBots(g: SpyState | SketchState, ctx: Ctx) {
+    const bots = this.s.players.filter(p => p.bot)
+    for (const p of bots) {
+      const duty = botDuty(g, p.id)
+      if (duty && p.plan?.key === duty.key && ctx.now >= p.plan.at) this.botAct(g, p, ctx)
+    }
+    // Hẹn giờ sau khi mọi bot đã làm xong, vì việc của bot này có thể mở lượt cho bot khác.
+    for (const p of bots) {
+      const duty = botDuty(g, p.id)
+      if (!duty) p.plan = undefined
+      else if (p.plan?.key !== duty.key) {
+        const at = ctx.now + duty.min + this.rng() * (duty.max - duty.min)
+        p.plan = { key: duty.key, at: Math.min(at, Math.max(ctx.now, (g.deadline ?? Infinity) - 1000)) }
+      }
+    }
+  }
+
+  private botAct(g: SpyState | SketchState, p: Player, ctx: Ctx) {
+    const { id } = p
+    if (g.kind === 'sketch') {
+      if (g.step % 2 === 0) submitSketch(g, id, g.step, 'text', botSentence(this.rng), ctx)
+      else submitSketch(g, id, g.step, 'draw', this.store(doodle(promptFor(g, id), this.rng)), ctx)
+    } else if (g.phase === 'describe') spyAction(g, id, { t: 'clue', text: botClue(g, id, this.rng) }, ctx)
+    else if (g.phase === 'vote') spyAction(g, id, { t: 'vote', id: botVote(g, id, this.rng) }, ctx)
+    else if (g.phase === 'guess') spyAction(g, id, { t: 'guess', text: botGuess(g, id, this.rng) }, ctx)
+    else {
+      const talk = g.phase === 'discuss' ? botTalk(g, id, x => this.player(x)?.name ?? '', this.rng) : null
+      if (talk) this.chat(p, talk)
+      spyAction(g, id, { t: 'ready' }, ctx)
+    }
+  }
+
+  private addBot() {
+    if (this.s.players.filter(p => p.online).length >= MAX_PLAYERS) throw new GameError(`Phòng đã đủ ${MAX_PLAYERS} người chơi.`)
+    const names = BOT_NAMES.filter(n => !this.s.players.some(p => p.name === `Bot ${n}`))
+    const id = this.uid().slice(0, 8)
+    this.s.players.push({
+      // Mã bí mật ngẫu nhiên và không gửi cho ai, nên không người nào chiếm được chỗ của bot.
+      id, token: `bot:${this.uid()}`, name: `Bot ${names[Math.floor(this.rng() * names.length)] ?? id}`, face: Math.floor(this.rng() * 240),
+      avatar: null, online: true, offlineAt: 0, bot: true,
+    })
   }
 
   /** Thời điểm gần nhất cần gọi lại `tick`. */
@@ -114,7 +168,8 @@ export class Room {
     const times = [this.s.touched + ROOM_TTL_MS]
     const g = this.s.game
     // Phòng không còn ai thì không cần chạy đồng hồ, ván đứng yên chờ người quay lại.
-    if (g?.deadline && this.s.players.some(p => p.online || now - p.offlineAt < ABSENT_MS)) {
+    if (this.watched(now)) for (const p of this.s.players) if (p.plan) times.push(p.plan.at)
+    if (g?.deadline && this.watched(now)) {
       times.push(g.deadline + (g.kind === 'sketch' ? GRACE_MS : 0))
     }
     for (const p of this.s.players) {
@@ -123,7 +178,7 @@ export class Room {
     return Math.max(now + 50, Math.min(...times))
   }
 
-  expired(now: number) { return !this.s.players.some(p => p.online) && now - this.s.touched >= ROOM_TTL_MS }
+  expired(now: number) { return !this.s.players.some(p => p.online && !p.bot) && now - this.s.touched >= ROOM_TTL_MS }
 
   handle(id: string, m: ClientMsg, now: number) {
     const p = this.player(id)
@@ -154,7 +209,12 @@ export class Room {
       case 'leave':
         if (this.inGame(id)) { p.online = false; p.offlineAt = now - ABSENT_MS } else this.remove(id)
         break
-      case 'kick': if (isHost && m.id !== id && !this.inGame(m.id) && !this.player(m.id)?.online) this.remove(m.id); break
+      case 'addbot': if (isHost && !g) this.addBot(); break
+      case 'kick': {
+        const x = this.player(m.id)
+        if (isHost && x && x.id !== id && !this.inGame(x.id) && (x.bot || !x.online)) this.remove(x.id)
+        break
+      }
       case 'chat': this.chat(p, m.text); break
       case 'react':
         if (REACTIONS.includes(m.emoji)) for (const x of this.s.players) this.out.send(x.id, { t: 'react', id, emoji: m.emoji })
@@ -204,7 +264,7 @@ export class Room {
   private start(now: number) {
     const g = this.s.game
     if (g && !(g.phase === 'over' || g.phase === 'done')) return
-    const ids = this.s.players.filter(p => p.online).slice(0, MAX_PLAYERS).map(p => p.id)
+    const ids = this.s.players.filter(p => p.online).sort((a, b) => Number(!!a.bot) - Number(!!b.bot)).slice(0, MAX_PLAYERS).map(p => p.id)
     if (ids.length < MIN_PLAYERS) throw new GameError(`Cần ít nhất ${MIN_PLAYERS} người để bắt đầu.`)
     this.endGame()
     const gameId = this.uid().slice(0, 8)
@@ -252,7 +312,7 @@ export class Room {
     return {
       code: this.s.code, me: id, host: this.s.host, now, deadline: g?.deadline ?? null,
       players: this.s.players.map(p => ({
-        id: p.id, name: p.name, face: p.face, avatar: p.avatar, online: p.online, playing: this.inGame(p.id),
+        id: p.id, name: p.name, face: p.face, avatar: p.avatar, online: p.online, playing: this.inGame(p.id), bot: !!p.bot,
       })),
       settings: this.s.settings,
       game: !g ? null : g.kind === 'spy' ? viewSpy(g, id) : viewSketch(g, id),
